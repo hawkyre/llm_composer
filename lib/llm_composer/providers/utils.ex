@@ -66,6 +66,37 @@ defmodule LlmComposer.Providers.Utils do
     |> Enum.reject(&is_nil/1)
   end
 
+  def map_messages(messages, :bedrock) do
+    messages
+    |> Stream.map(fn
+      %Message{type: :system} ->
+        nil
+
+      %Message{type: :user, content: message} ->
+        %{"role" => "user", "content" => [%{"text" => message}]}
+
+      %Message{type: :assistant, content: message, metadata: metadata} ->
+        build_bedrock_assistant_message(message, metadata)
+
+      %Message{type: :tool_result, content: content, metadata: metadata} ->
+        %{
+          "role" => "user",
+          "content" => [
+            %{
+              "toolResult" => %{
+                "toolUseId" => metadata["tool_call_id"],
+                "content" => [%{"text" => to_string(content)}]
+              }
+            }
+          ]
+        }
+
+      _other ->
+        nil
+    end)
+    |> Enum.reject(&is_nil/1)
+  end
+
   @spec build_google_assistant_message(String.t() | nil, map()) :: map()
   defp build_google_assistant_message(message, metadata) do
     base_message = %{"role" => "model"}
@@ -101,6 +132,44 @@ defmodule LlmComposer.Providers.Utils do
           end
 
         Map.put(base_message, "parts", parts)
+    end
+  end
+
+  @spec build_bedrock_assistant_message(String.t() | nil, map()) :: map()
+  defp build_bedrock_assistant_message(message, metadata) do
+    base_message = %{"role" => "assistant"}
+
+    case metadata[:tool_calls] do
+      nil ->
+        Map.put(base_message, "content", [%{"text" => message}])
+
+      tool_calls ->
+        parts =
+          Enum.map(tool_calls, fn call ->
+            input =
+              if is_binary(call.arguments) do
+                Jason.decode!(call.arguments)
+              else
+                call.arguments
+              end
+
+            %{
+              "toolUse" => %{
+                "toolUseId" => call.id,
+                "name" => call.name,
+                "input" => input
+              }
+            }
+          end)
+
+        parts =
+          if message && message != "" do
+            [%{"text" => message} | parts]
+          else
+            parts
+          end
+
+        Map.put(base_message, "content", parts)
     end
   end
 
@@ -200,6 +269,16 @@ defmodule LlmComposer.Providers.Utils do
       "name" => function.name,
       "description" => function.description,
       "parameters" => function.schema
+    }
+  end
+
+  defp transform_fn_to_tool(%LlmComposer.Function{} = function, :bedrock) do
+    %{
+      "toolSpec" => %{
+        "name" => function.name,
+        "description" => function.description,
+        "inputSchema" => %{"json" => function.schema}
+      }
     }
   end
 

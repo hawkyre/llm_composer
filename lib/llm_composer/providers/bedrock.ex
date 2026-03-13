@@ -37,16 +37,26 @@ if Code.ensure_loaded?(ExAws) do
 
     @spec build_request(list(Message.t()), Message.t(), keyword()) :: map()
     defp build_request(messages, system_message, opts) do
-      base_request = %{
-        "messages" => Enum.map(messages, &format_message/1),
-        "system" => [format_message(system_message)]
-      }
+      tools = Utils.get_tools(Keyword.get(opts, :functions), name())
+
+      base_request =
+        %{
+          "messages" => Utils.map_messages(messages, name()),
+          "system" => [format_system_message(system_message)]
+        }
+        |> maybe_add_tools(tools)
 
       req_params = Keyword.get(opts, :request_params, %{})
 
       base_request
       |> Utils.merge_request_params(req_params)
       |> Utils.cleanup_body()
+    end
+
+    defp maybe_add_tools(request, nil), do: request
+
+    defp maybe_add_tools(request, tools) do
+      Map.put(request, "toolConfig", %{"tools" => tools})
     end
 
     @spec send_request(map(), String.t()) :: {:ok, map()} | {:error, term()}
@@ -63,17 +73,9 @@ if Code.ensure_loaded?(ExAws) do
       ExAws.request(operation, config)
     end
 
-    @spec format_message(Message.t()) :: map()
-    defp format_message(%Message{type: :system, content: content}) do
+    @spec format_system_message(Message.t()) :: map()
+    defp format_system_message(%Message{type: :system, content: content}) do
       %{"text" => content}
-    end
-
-    defp format_message(%Message{type: role, content: content}) when is_binary(content) do
-      %{"role" => Atom.to_string(role), "content" => [%{"text" => content}]}
-    end
-
-    defp format_message(%Message{type: role, content: content}) do
-      %{"role" => Atom.to_string(role), "content" => content}
     end
 
     @spec handle_response({:ok, map()} | {:error, map()}) :: {:ok, map()} | {:error, term}

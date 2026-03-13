@@ -17,6 +17,7 @@ defmodule LlmComposer.Cost.CostAssembler do
 
   - **OpenAI/OpenRouter**: Extracts tokens from `usage` field, model from response
   - **Google**: Extracts tokens from `usageMetadata` field, model from options
+  - **Bedrock**: Extracts tokens from `usage` field, model from options
   """
 
   alias LlmComposer.Cost.Pricing
@@ -68,6 +69,13 @@ defmodule LlmComposer.Cost.CostAssembler do
     {input, output}
   end
 
+  def extract_tokens(:bedrock, raw_response) do
+    usage = raw_response["usage"] || %{}
+    input = usage["inputTokens"] || 0
+    output = usage["outputTokens"] || 0
+    {input, output}
+  end
+
   def extract_tokens(_provider, _raw_response) do
     {0, 0}
   end
@@ -78,7 +86,7 @@ defmodule LlmComposer.Cost.CostAssembler do
     get_in(raw_response, ["model"])
   end
 
-  defp get_model(:google, _raw_response, opts) do
+  defp get_model(provider, _raw_response, opts) when provider in [:google, :bedrock] do
     Keyword.get(opts, :model)
   end
 

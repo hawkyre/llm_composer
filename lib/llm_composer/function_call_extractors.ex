@@ -48,4 +48,28 @@ defmodule LlmComposer.FunctionCallExtractors do
   end
 
   def from_google_parts(_), do: nil
+
+  @spec from_bedrock_content([map()] | nil) :: [FunctionCall.t()] | nil
+  def from_bedrock_content(content) when is_list(content) do
+    function_calls =
+      content
+      |> Enum.filter(&Map.has_key?(&1, "toolUse"))
+      |> Enum.map(fn %{"toolUse" => tool_use} ->
+        %FunctionCall{
+          id: tool_use["toolUseId"],
+          name: tool_use["name"],
+          arguments: Jason.encode!(tool_use["input"] || %{}),
+          type: "function",
+          metadata: %{},
+          result: nil
+        }
+      end)
+
+    case function_calls do
+      [] -> nil
+      calls -> calls
+    end
+  end
+
+  def from_bedrock_content(_), do: nil
 end

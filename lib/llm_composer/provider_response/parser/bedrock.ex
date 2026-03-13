@@ -1,6 +1,8 @@
 defmodule LlmComposer.ProviderResponse.Parser.Bedrock do
   @moduledoc false
 
+  alias LlmComposer.Cost.CostAssembler
+  alias LlmComposer.FunctionCallExtractors
   alias LlmComposer.LlmResponse
   alias LlmComposer.Message
 
@@ -8,9 +10,24 @@ defmodule LlmComposer.ProviderResponse.Parser.Bedrock do
           {:ok, LlmResponse.t()} | {:error, term()}
   def parse({:error, resp}, _provider, _opts), do: {:error, resp}
 
-  def parse({:ok, %{response: response} = provider_response}, :bedrock, _opts) do
-    [%{"text" => message_content}] = response["output"]["message"]["content"]
+  def parse({:ok, %{response: response}}, :bedrock, opts) do
+    content = response["output"]["message"]["content"]
     role = String.to_existing_atom(response["output"]["message"]["role"])
+
+    message_content =
+      content
+      |> Enum.flat_map(fn
+        %{"text" => text} -> [text]
+        _ -> []
+      end)
+      |> case do
+        [] -> nil
+        parts -> Enum.join(parts)
+      end
+
+    {input_tokens, output_tokens} = CostAssembler.extract_tokens(:bedrock, response)
+    cost_info = CostAssembler.get_cost_info(:bedrock, response, opts)
+    function_calls = FunctionCallExtractors.from_bedrock_content(content)
 
     {:ok,
      LlmResponse.new(%{
@@ -18,9 +35,10 @@ defmodule LlmComposer.ProviderResponse.Parser.Bedrock do
        status: :ok,
        main_response:
          Message.new(role, message_content, %{original: response["output"]["message"]}),
-       input_tokens: response["usage"]["inputTokens"],
-       output_tokens: response["usage"]["outputTokens"],
-       cost_info: Map.get(provider_response, :cost_info),
+       function_calls: function_calls,
+       input_tokens: input_tokens,
+       output_tokens: output_tokens,
+       cost_info: cost_info,
        raw: response
      })}
   end
