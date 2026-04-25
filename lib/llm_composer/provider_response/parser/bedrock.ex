@@ -10,6 +10,16 @@ defmodule LlmComposer.ProviderResponse.Parser.Bedrock do
           {:ok, LlmResponse.t()} | {:error, term()}
   def parse({:error, resp}, _provider, _opts), do: {:error, resp}
 
+  def parse({:ok, %{response: stream}} = raw_result, :bedrock, _opts) when is_function(stream) do
+    {:ok,
+     LlmResponse.new(%{
+       provider: :bedrock,
+       status: :ok,
+       stream: stream,
+       raw: raw_result
+     })}
+  end
+
   def parse({:ok, %{response: response}}, :bedrock, opts) do
     content = response["output"]["message"]["content"]
     role = String.to_existing_atom(response["output"]["message"]["role"])
@@ -20,10 +30,10 @@ defmodule LlmComposer.ProviderResponse.Parser.Bedrock do
         %{"text" => text} -> [text]
         _ -> []
       end)
-      |> case do
+      |> then(fn
         [] -> nil
         parts -> Enum.join(parts)
-      end
+      end)
 
     {input_tokens, output_tokens} = CostAssembler.extract_tokens(:bedrock, response)
     cost_info = CostAssembler.get_cost_info(:bedrock, response, opts)

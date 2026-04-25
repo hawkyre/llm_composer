@@ -5,8 +5,8 @@ defmodule LlmComposer.Providers.BedrockTest do
   alias LlmComposer.FunctionCallExtractors
   alias LlmComposer.FunctionCallHelpers
   alias LlmComposer.Message
+  alias LlmComposer.ProviderResponse.Parser.Bedrock
   alias LlmComposer.Providers.Utils
-  alias LlmComposer.ProviderResponse.Parser.Bedrock, as: BedrockParser
 
   # --- Utils.map_messages/2 for :bedrock ---
 
@@ -167,7 +167,7 @@ defmodule LlmComposer.Providers.BedrockTest do
 
   # --- Parser.Bedrock.parse/3 ---
 
-  describe "BedrockParser.parse/3" do
+  describe "Bedrock.parse/3" do
     test "parses text-only response" do
       response = %{
         "output" => %{
@@ -180,7 +180,7 @@ defmodule LlmComposer.Providers.BedrockTest do
       }
 
       {:ok, result} =
-        BedrockParser.parse({:ok, %{response: response}}, :bedrock, [])
+        Bedrock.parse({:ok, %{response: response}}, :bedrock, [])
 
       assert result.main_response.content == "Hello!"
       assert result.main_response.type == :assistant
@@ -211,7 +211,7 @@ defmodule LlmComposer.Providers.BedrockTest do
       }
 
       {:ok, result} =
-        BedrockParser.parse({:ok, %{response: response}}, :bedrock, [])
+        Bedrock.parse({:ok, %{response: response}}, :bedrock, [])
 
       assert result.main_response.content == "Let me check"
       assert length(result.function_calls) == 1
@@ -240,7 +240,7 @@ defmodule LlmComposer.Providers.BedrockTest do
       }
 
       {:ok, result} =
-        BedrockParser.parse({:ok, %{response: response}}, :bedrock, [])
+        Bedrock.parse({:ok, %{response: response}}, :bedrock, [])
 
       assert result.main_response.content == nil
       assert length(result.function_calls) == 1
@@ -261,14 +261,14 @@ defmodule LlmComposer.Providers.BedrockTest do
       }
 
       {:ok, result} =
-        BedrockParser.parse({:ok, %{response: response}}, :bedrock, [])
+        Bedrock.parse({:ok, %{response: response}}, :bedrock, [])
 
       assert result.main_response.content == "Hello world"
     end
 
     test "returns error for error responses" do
       assert {:error, "something went wrong"} =
-               BedrockParser.parse({:error, "something went wrong"}, :bedrock, [])
+               Bedrock.parse({:error, "something went wrong"}, :bedrock, [])
     end
   end
 
@@ -328,7 +328,30 @@ defmodule LlmComposer.Providers.BedrockTest do
     end
   end
 
-  describe "BedrockParser cost_info integration" do
+  describe "Bedrock.parse/3 streaming" do
+    test "returns LlmResponse with stream when response is a function" do
+      stream_fn = fn -> Stream.map(["a", "b"], & &1) end
+
+      {:ok, result} =
+        Bedrock.parse({:ok, %{response: stream_fn}}, :bedrock, [])
+
+      assert result.provider == :bedrock
+      assert result.status == :ok
+      assert is_function(result.stream)
+      assert Enum.to_list(result.stream.()) == ["a", "b"]
+    end
+
+    test "preserves raw result in streaming response" do
+      stream_fn = fn -> [] end
+      raw = {:ok, %{response: stream_fn}}
+
+      {:ok, result} = Bedrock.parse(raw, :bedrock, [])
+
+      assert result.raw == raw
+    end
+  end
+
+  describe "Bedrock cost_info integration" do
     test "passes cost_info through when track_costs is set" do
       response = %{
         "output" => %{
@@ -343,7 +366,7 @@ defmodule LlmComposer.Providers.BedrockTest do
       opts = [track_costs: true, model: "anthropic.claude-3-haiku"]
 
       {:ok, result} =
-        BedrockParser.parse({:ok, %{response: response}}, :bedrock, opts)
+        Bedrock.parse({:ok, %{response: response}}, :bedrock, opts)
 
       assert result.cost_info != nil
       assert result.cost_info.input_tokens == 10
@@ -363,7 +386,7 @@ defmodule LlmComposer.Providers.BedrockTest do
       }
 
       {:ok, result} =
-        BedrockParser.parse({:ok, %{response: response}}, :bedrock, [])
+        Bedrock.parse({:ok, %{response: response}}, :bedrock, [])
 
       assert result.cost_info == nil
     end

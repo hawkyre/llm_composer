@@ -101,6 +101,112 @@ defmodule LlmComposer.StreamChunkTest do
     end
   end
 
+  describe "parse_stream_response/2 - Bedrock" do
+    test "contentBlockDelta with text becomes :text_delta" do
+      event = %{
+        "contentBlockDelta" => %{
+          "contentBlockIndex" => 0,
+          "delta" => %{"text" => "Hello"}
+        }
+      }
+
+      [chunk] =
+        [event]
+        |> LlmComposer.parse_stream_response(:bedrock)
+        |> Enum.to_list()
+
+      assert %StreamChunk{provider: :bedrock, type: :text_delta, text: "Hello"} = chunk
+    end
+
+    test "contentBlockStart with toolUse becomes :tool_call_delta started" do
+      event = %{
+        "contentBlockStart" => %{
+          "contentBlockIndex" => 1,
+          "start" => %{
+            "toolUse" => %{"toolUseId" => "tool-abc", "name" => "get_weather"}
+          }
+        }
+      }
+
+      [chunk] =
+        [event]
+        |> LlmComposer.parse_stream_response(:bedrock)
+        |> Enum.to_list()
+
+      assert %StreamChunk{provider: :bedrock, type: :tool_call_delta} = chunk
+      assert chunk.tool_call["type"] == "tool_call_started"
+      assert chunk.tool_call["toolUseId"] == "tool-abc"
+      assert chunk.tool_call["name"] == "get_weather"
+    end
+
+    test "contentBlockDelta with toolUse input becomes :tool_call_delta with input_delta" do
+      event = %{
+        "contentBlockDelta" => %{
+          "contentBlockIndex" => 1,
+          "delta" => %{"toolUse" => %{"input" => "{\"loc"}}
+        }
+      }
+
+      [chunk] =
+        [event]
+        |> LlmComposer.parse_stream_response(:bedrock)
+        |> Enum.to_list()
+
+      assert %StreamChunk{provider: :bedrock, type: :tool_call_delta} = chunk
+      assert chunk.tool_call["type"] == "tool_call_arguments_delta"
+      assert chunk.tool_call["input_delta"] == "{\"loc"
+    end
+
+    test "messageStop becomes :done with finish_reason" do
+      event = %{"messageStop" => %{"stopReason" => "end_turn"}}
+
+      [chunk] =
+        [event]
+        |> LlmComposer.parse_stream_response(:bedrock)
+        |> Enum.to_list()
+
+      assert %StreamChunk{
+               provider: :bedrock,
+               type: :done,
+               metadata: %{finish_reason: "end_turn"}
+             } = chunk
+    end
+
+    test "metadata with usage becomes :usage" do
+      event = %{
+        "metadata" => %{
+          "usage" => %{"inputTokens" => 12, "outputTokens" => 7, "totalTokens" => 19},
+          "metrics" => %{"latencyMs" => 150}
+        }
+      }
+
+      [chunk] =
+        [event]
+        |> LlmComposer.parse_stream_response(:bedrock)
+        |> Enum.to_list()
+
+      assert %StreamChunk{
+               provider: :bedrock,
+               type: :usage,
+               usage: %{input_tokens: 12, output_tokens: 7, total_tokens: 19}
+             } = chunk
+    end
+
+    test "messageStart and contentBlockStop are skipped" do
+      events = [
+        %{"messageStart" => %{"role" => "assistant"}},
+        %{"contentBlockStop" => %{"contentBlockIndex" => 0}}
+      ]
+
+      result =
+        events
+        |> LlmComposer.parse_stream_response(:bedrock)
+        |> Enum.to_list()
+
+      assert result == []
+    end
+  end
+
   describe "parse_stream_response/2 - OpenAIResponses" do
     test "response.output_text.delta becomes :text_delta" do
       data = ~s(data: {"type":"response.output_text.delta","delta":"Hello"})

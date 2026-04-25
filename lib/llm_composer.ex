@@ -88,9 +88,9 @@ defmodule LlmComposer do
     messages
     |> ProvidersRunner.run(settings, system_msg)
     |> then(fn
-      {:ok, res} ->
+      {:ok, %LlmResponse{} = res} ->
         # set previous response all the time
-        res = %LlmResponse{res | previous_response: previous_response}
+        res = %{res | previous_response: previous_response}
 
         Logger.debug("input_tokens=#{res.input_tokens}, output_tokens=#{res.output_tokens}")
 
@@ -143,7 +143,11 @@ defmodule LlmComposer do
     |> Enum.filter(&(&1 != ""))
   end
 
+  defp split_stream_lines(value) when is_map(value), do: [value]
+
   defp split_stream_lines(_), do: []
+
+  defp extract_stream_payload(value) when is_map(value), do: {:ok, value}
 
   defp extract_stream_payload(line) when is_binary(line) do
     line = String.trim(line)
@@ -195,6 +199,9 @@ defmodule LlmComposer do
 
   defp provider_stream_struct(:ollama, payload, opts),
     do: ProviderStreamChunk.Ollama.new(payload, opts)
+
+  defp provider_stream_struct(:bedrock, payload, opts),
+    do: ProviderStreamChunk.Bedrock.new(payload, opts)
 
   defp provider_stream_struct(provider, _payload, _opts) do
     {:error, %{reason: :unsupported_stream_provider, provider: provider}}

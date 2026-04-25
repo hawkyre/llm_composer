@@ -41,6 +41,7 @@ defmodule LlmComposer.MixProject do
       {:decimal, "~> 2.3"},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_aws, "~> 2.6", optional: true},
+      {:ex_aws_bedrock, "~> 2.5", optional: true},
       {:hackney, "~> 1.21", optional: true},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false, warn_if_outdated: true},
       {:excoveralls, "~> 0.18", only: :test},

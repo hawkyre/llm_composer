@@ -336,7 +336,10 @@ defmodule LlmComposer.Providers.Google do
       %{project_id: project_id, location_id: location_id} = vertex ->
         name = Utils.get_config(:google, :goth, opts)
 
-        %{token: token} = Goth.fetch!(name)
+        # Goth is an optional dependency. Use apply/3 so the compiler
+        # doesn't warn when Goth isn't loaded; at runtime users who hit the
+        # Vertex path are expected to have added Goth themselves.
+        %{token: token} = apply(Goth, :fetch!, [name])
 
         base_url =
           case get_vertex_endpoint(vertex, location_id) do
