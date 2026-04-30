@@ -74,6 +74,47 @@ defmodule LlmComposer.Providers.BedrockTest do
       assert block["toolResult"]["content"] == [%{"text" => "sunny, 72F"}]
     end
 
+    test "merges consecutive tool_result messages into one user message" do
+      messages = [
+        %Message{
+          type: :tool_result,
+          content: "sunny, 72F",
+          metadata: %{"tool_call_id" => "tool-1"}
+        },
+        %Message{
+          type: :tool_result,
+          content: "10mph wind",
+          metadata: %{"tool_call_id" => "tool-2"}
+        }
+      ]
+
+      result = Utils.map_messages(messages, :bedrock)
+      assert length(result) == 1
+      [merged] = result
+      assert merged["role"] == "user"
+      assert length(merged["content"]) == 2
+      [b1, b2] = merged["content"]
+      assert b1["toolResult"]["toolUseId"] == "tool-1"
+      assert b2["toolResult"]["toolUseId"] == "tool-2"
+    end
+
+    test "does not merge tool_result with regular user message" do
+      messages = [
+        %Message{type: :user, content: "hi"},
+        %Message{
+          type: :tool_result,
+          content: "sunny",
+          metadata: %{"tool_call_id" => "tool-1"}
+        }
+      ]
+
+      result = Utils.map_messages(messages, :bedrock)
+      assert length(result) == 2
+      [u1, u2] = result
+      assert u1["content"] == [%{"text" => "hi"}]
+      assert hd(u2["content"])["toolResult"]["toolUseId"] == "tool-1"
+    end
+
     test "filters out system messages" do
       messages = [
         %Message{type: :system, content: "You are helpful"},

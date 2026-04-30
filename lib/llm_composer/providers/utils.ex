@@ -95,7 +95,35 @@ defmodule LlmComposer.Providers.Utils do
         nil
     end)
     |> Enum.reject(&is_nil/1)
+    |> merge_consecutive_bedrock_tool_results()
   end
+
+  # Bedrock Converse requires that all toolResult blocks answering parallel
+  # toolUse blocks in the prior assistant message live in a SINGLE user
+  # message. Mapping each :tool_result Message to its own user message
+  # produces consecutive same-role messages, which the API rejects with 400.
+  defp merge_consecutive_bedrock_tool_results(messages) do
+    messages
+    |> Enum.reduce([], fn
+      %{"role" => "user", "content" => content} = msg,
+      [%{"role" => "user", "content" => prev_content} = prev | rest] ->
+        if all_tool_results?(content) and all_tool_results?(prev_content) do
+          [%{prev | "content" => prev_content ++ content} | rest]
+        else
+          [msg, prev | rest]
+        end
+
+      msg, acc ->
+        [msg | acc]
+    end)
+    |> Enum.reverse()
+  end
+
+  defp all_tool_results?(content) when is_list(content) do
+    content != [] and Enum.all?(content, &Map.has_key?(&1, "toolResult"))
+  end
+
+  defp all_tool_results?(_other), do: false
 
   @spec build_google_assistant_message(String.t() | nil, map()) :: map()
   defp build_google_assistant_message(message, metadata) do
